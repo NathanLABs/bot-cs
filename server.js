@@ -27,18 +27,22 @@ app.post("/chat", async (req, res) => {
     return res.status(400).json({ balasan: "Pesan kosong." });
   }
 
-  try {
-    const hasil = await ai.models.generateContent({
-      model: MODEL,
-      contents: pesan,
-      config: { systemInstruction: ATURAN },
-    });
-    res.json({ balasan: hasil.text });
-  } catch (err) {
-    console.error("Error Gemini:", err.message);
-    res.status(500).json({ balasan: "Maaf, bot sedang bermasalah." });
+  // Coba maksimal 3 kali kalau Gemini sedang sibuk
+  for (let percobaan = 1; percobaan <= 3; percobaan++) {
+    try {
+      const hasil = await ai.models.generateContent({
+        model: MODEL,
+        contents: pesan,
+        config: { systemInstruction: ATURAN },
+      });
+      return res.json({ balasan: hasil.text });
+    } catch (err) {
+      console.error(`Error Gemini (percobaan ${percobaan}):`, err.status, err.message);
+      const bisaDiulang = err.status === 429 || err.status === 503;
+      if (!bisaDiulang || percobaan === 3) break;
+      await tunggu(2000 * percobaan); // tunggu 2 detik, lalu 4 detik
+    }
   }
-});
 
-const PORT = process.env.PORT || 3000;
-app.listen(PORT, () => console.log("Jalan di port " + PORT));
+  res.status(500).json({ balasan: "Maaf, bot sedang bermasalah." });
+});
