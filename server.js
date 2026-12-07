@@ -17,6 +17,9 @@ const ATURAN = `Kamu adalah asisten customer service yang ramah dan sopan.
 Jawab singkat dalam Bahasa Indonesia.
 Kalau tidak tahu jawabannya, bilang jujur dan sarankan hubungi admin.`;
 
+// Fungsi bantu: menunggu beberapa milidetik
+const tunggu = (ms) => new Promise((r) => setTimeout(r, ms));
+
 app.get("/", (req, res) => {
   res.send("Bot CS aktif");
 });
@@ -40,9 +43,12 @@ app.post("/chat", async (req, res) => {
       console.error(`Error Gemini (percobaan ${percobaan}):`, err.status, err.message);
       const bisaDiulang = err.status === 429 || err.status === 503;
       if (!bisaDiulang || percobaan === 3) break;
-      await tunggu(2000 * percobaan); // tunggu 2 detik, lalu 4 detik
+      await tunggu(2000 * percobaan);
     }
   }
 
   res.status(500).json({ balasan: "Maaf, bot sedang bermasalah." });
 });
+
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log("Jalan di port " + PORT));
