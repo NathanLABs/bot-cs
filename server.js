@@ -25,6 +25,8 @@ app.get("/", (req, res) => {
 });
 
 app.post("/chat", async (req, res) => {
+  let ultimaError = "tidak diketahui";
+
   const pesan = (req.body.pesan || "").trim();
   if (!pesan) {
     return res.status(400).json({ balasan: "Pesan kosong." });
@@ -41,13 +43,14 @@ app.post("/chat", async (req, res) => {
       return res.json({ balasan: hasil.text });
     } catch (err) {
       console.error(`Error Gemini (percobaan ${percobaan}):`, err.status, err.message);
+      ultimaError = err.status + " - " + err.message;
       const bisaDiulang = err.status === 429 || err.status === 503;
       if (!bisaDiulang || percobaan === 3) break;
       await tunggu(2000 * percobaan);
     }
   }
 
-  res.status(500).json({ balasan: "Maaf, bot sedang bermasalah." });
+  res.status(500).json({ balasan: "Maaf, bot sedang bermasalah. [DEBUG: " + ultimaError + "]" });
 });
 
 const PORT = process.env.PORT || 3000;
