@@ -6,18 +6,22 @@ const app = express();
 app.use(cors());
 app.use(express.json());
 
-// Otomatis membaca kunci dari variabel GEMINI_API_KEY
-const ai = new GoogleGenAI({});
+// Kumpulkan semua kunci yang terisi, lalu buat satu "klien" untuk tiap kunci
+const daftarKunci = [
+  process.env.GEMINI_API_KEY_1,
+  process.env.GEMINI_API_KEY_2,
+].filter(Boolean);
+const daftarKlien = daftarKunci.map((apiKey) => new GoogleGenAI({ apiKey }));
 
-// Nama model dibaca dari Railway, jadi gampang diganti tanpa ubah kode
 const MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
 
-// Aturan perilaku bot (ubah sesuai bisnis klienmu)
+// Isi variabel DEBUG=ya di Railway kalau mau lihat penyebab error di chat
+const MODE_DEBUG = process.env.DEBUG === "ya";
+
 const ATURAN = `Kamu adalah asisten customer service yang ramah dan sopan.
 Jawab singkat dalam Bahasa Indonesia.
 Kalau tidak tahu jawabannya, bilang jujur dan sarankan hubungi admin.`;
 
-// Fungsi bantu: menunggu beberapa milidetik
 const tunggu = (ms) => new Promise((r) => setTimeout(r, ms));
 
 app.get("/", (req, res) => {
@@ -32,25 +36,36 @@ app.post("/chat", async (req, res) => {
     return res.status(400).json({ balasan: "Pesan kosong." });
   }
 
-  // Coba maksimal 3 kali kalau Gemini sedang sibuk
-  for (let percobaan = 1; percobaan <= 3; percobaan++) {
-    try {
-      const hasil = await ai.models.generateContent({
-        model: MODEL,
-        contents: pesan,
-        config: { systemInstruction: ATURAN },
-      });
-      return res.json({ balasan: hasil.text });
-    } catch (err) {
-      console.error(`Error Gemini (percobaan ${percobaan}):`, err.status, err.message);
-      ultimaError = err.status + " - " + err.message;
-      const bisaDiulang = err.status === 429 || err.status === 503;
-      if (!bisaDiulang || percobaan === 3) break;
-      await tunggu(2000 * percobaan);
+  if (daftarKlien.length === 0) {
+    ultimaError = "tidak ada API key terbaca";
+  }
+
+  // Coba kunci satu per satu
+  for (let i = 0; i < daftarKlien.length; i++) {
+    // Tiap kunci dicoba maksimal 2 kali (untuk error "model sibuk")
+    for (let percobaan = 1; percobaan <= 2; percobaan++) {
+      try {
+        const hasil = await daftarKlien[i].models.generateContent({
+          model: MODEL,
+          contents: pesan,
+          config: { systemInstruction: ATURAN },
+        });
+        return res.json({ balasan: hasil.text });
+      } catch (err) {
+        console.error(`Error kunci ${i + 1} (percobaan ${percobaan}):`, err.status);
+        ultimaError = `kunci ${i + 1}: ${err.status} - ${err.message}`;
+        if (err.status === 503 && percobaan < 2) {
+          await tunggu(2000);
+          continue; // coba lagi dengan kunci yang sama
+        }
+        break; // kuota habis atau error lain: pindah ke kunci berikutnya
+      }
     }
   }
 
-  res.status(500).json({ balasan: "Maaf, bot sedang bermasalah. [DEBUG: " + ultimaError + "]" });
+  let balasan = "Maaf, bot sedang bermasalah.";
+  if (MODE_DEBUG) balasan += " [DEBUG: " + ultimaError + "]";
+  res.status(500).json({ balasan });
 });
 
 const PORT = process.env.PORT || 3000;
